@@ -7,9 +7,10 @@
   useSensors
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { KanbanColumn } from './KanbanColumn';
+import { TaskDetailModal } from './TaskDetailModal';
 import { useTaskStore } from '@/stores/useTaskStore';
 import type { Task, TaskList } from '@/types/task';
 
@@ -20,6 +21,7 @@ export function KanbanBoard() {
   const reorderTask = useTaskStore((state) => state.reorderTask);
   const getTaskById = useTaskStore((state) => state.getTaskById);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
 
   const tasksByColumn = useMemo(() => {
     return columnOrder.reduce<Record<TaskList, Task[]>>((acc, column) => {
@@ -80,6 +82,8 @@ export function KanbanBoard() {
     }
   };
 
+  const selectedTask = activeTaskId ? getTaskById(activeTaskId) : null;
+
   return (
     <div className="h-full overflow-auto">
       <div className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-6xl gap-4 px-6 py-8">
@@ -90,11 +94,18 @@ export function KanbanBoard() {
               items={tasksByColumn[column].map((task) => task.id)}
               strategy={verticalListSortingStrategy}
             >
-              <KanbanColumn list={column} tasks={tasksByColumn[column]} />
+              <KanbanColumn
+                list={column}
+                tasks={tasksByColumn[column]}
+                onSelect={(task) => setActiveTaskId(task.id)}
+              />
             </SortableContext>
           ))}
         </DndContext>
       </div>
+      {selectedTask ? (
+        <TaskDetailModal task={selectedTask} onClose={() => setActiveTaskId(null)} />
+      ) : null}
     </div>
   );
 }

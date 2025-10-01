@@ -6,6 +6,7 @@ import type { Task, TaskList } from '@/types/task';
 interface KanbanColumnProps {
   list: TaskList;
   tasks: Task[];
+  onSelect: (task: Task) => void;
 }
 
 const columnTitles: Record<TaskList, string> = {
@@ -14,7 +15,7 @@ const columnTitles: Record<TaskList, string> = {
   LATER: 'Later'
 };
 
-export function KanbanColumn({ list, tasks }: KanbanColumnProps) {
+export function KanbanColumn({ list, tasks, onSelect }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: `column-${list}`, data: { type: 'column', list } });
 
   return (
@@ -30,7 +31,7 @@ export function KanbanColumn({ list, tasks }: KanbanColumnProps) {
       </header>
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
         {tasks.map((task, index) => (
-          <KanbanCard key={task.id} task={task} index={index} />
+          <KanbanCard key={task.id} task={task} index={index} onSelect={onSelect} />
         ))}
         {tasks.length === 0 ? (
           <p className="rounded-lg border border-dashed border-slate-700 px-3 py-6 text-center text-xs text-slate-500">

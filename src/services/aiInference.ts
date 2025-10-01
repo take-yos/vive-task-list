@@ -1,4 +1,5 @@
-﻿import type { AiMeta, AiMetaFieldSpan } from '@/types/ai';
+import type { Task } from '@/types/task';
+import type { AiMeta, AiMetaFieldSpan } from '@/types/ai';
 import { GEMINI_API_KEY, GEMINI_BASE_URL, GEMINI_MODELS, assertGeminiApiKey } from '@/env/gemini';
 
 export interface GeminiExtractResult {
@@ -10,10 +11,10 @@ export interface GeminiExtractResult {
   spans?: AiMetaFieldSpan[];
 }
 
-const JSON_HEADERS = {
+const JSON_HEADERS = () => ({
   'Content-Type': 'application/json',
   'X-Goog-Api-Key': GEMINI_API_KEY
-} as const;
+});
 
 function coerceObject(value: unknown): Record<string, unknown> {
   if (!value) {
@@ -116,7 +117,7 @@ export async function extractTaskMetadata(input: { text: string }): Promise<Gemi
     `${GEMINI_BASE_URL}/${GEMINI_MODELS.text}:generateContent`,
     {
       method: 'POST',
-      headers: JSON_HEADERS,
+      headers: JSON_HEADERS(),
       body: JSON.stringify({
         contents: [
           {
@@ -170,6 +171,67 @@ export async function extractTaskMetadata(input: { text: string }): Promise<Gemi
   } satisfies GeminiExtractResult;
 }
 
+export async function generateAgentPrompt(task: Task): Promise<string> {
+  assertGeminiApiKey();
+
+  const context = {
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    list: task.list,
+    dueAt: task.dueAt,
+    requester: task.requester,
+    effortMins: task.effortMins,
+    priority: task.priority,
+    tags: task.tags,
+    subtasks: task.subtasks,
+    aiMeta: task.aiMeta,
+    attachments: task.attachments?.map((attachment) => ({
+      kind: attachment.kind,
+      pathOrUrl: attachment.pathOrUrl
+    })),
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt
+  };
+
+  const response = await fetch(
+    `${GEMINI_BASE_URL}/${GEMINI_MODELS.text}:generateContent`,
+    {
+      method: 'POST',
+      headers: JSON_HEADERS(),
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: buildPromptForAgent(context)
+              }
+            ]
+          }
+        ],
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 400
+        }
+      })
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Gemini API 呼び出しに失敗しました: ${response.status}`);
+  }
+
+  const payload = await response.json();
+  const candidate = payload.candidates?.[0];
+  const text = candidate?.content?.parts?.[0]?.text;
+  if (!text) {
+    throw new Error('Geminiから期待するレスポンスが得られませんでした');
+  }
+
+  return text.trim();
+}
+
 export async function summarizeTasksDigest(input: { tasks: Array<{ title: string; list: string; dueAt?: string }>; focusMinutes: number }): Promise<string> {
   assertGeminiApiKey();
 
@@ -177,7 +239,7 @@ export async function summarizeTasksDigest(input: { tasks: Array<{ title: string
     `${GEMINI_BASE_URL}/${GEMINI_MODELS.text}:generateContent`,
     {
       method: 'POST',
-      headers: JSON_HEADERS,
+      headers: JSON_HEADERS(),
       body: JSON.stringify({
         contents: [
           {
@@ -234,6 +296,35 @@ ${text}
   }
 ]
 日本語で自然な文面を維持しつつ、抽出値が不明な場合は null ではなく省略してください。`;
+}
+
+function buildPromptForAgent(context: {
+  title: string;
+  description: string;
+  status: string;
+  list: string;
+  dueAt?: string;
+  requester?: string;
+  effortMins?: number;
+  priority: number;
+  tags: string[];
+  subtasks: unknown;
+  aiMeta?: AiMeta;
+  attachments?: Array<{ kind: string; pathOrUrl: string }>;
+  createdAt: string;
+  updatedAt: string;
+}) {
+  const lines: string[] = [];
+  lines.push('あなたは生産性アシスタントです。以下のタスクを実行するAIエージェントに依頼するためのプロンプトを日本語で作成してください。');
+  lines.push('出力要件:');
+  lines.push('- 一文目で依頼のゴールを明示する');
+  lines.push('- 背景・目的・期待される成果物・制約条件（期限/所要時間/優先度等）を自然な文章で含める');
+  lines.push('- 実行手順が必要な場合は簡潔に示す');
+  lines.push('- 不明点がある場合の確認方法を最後に添える');
+  lines.push('---');
+  lines.push('タスク情報:');
+  lines.push(JSON.stringify(context, null, 2));
+  return lines.join('\n');
 }
 
 function buildSummaryPrompt({ tasks, focusMinutes }: { tasks: Array<{ title: string; list: string; dueAt?: string }>; focusMinutes: number }) {
